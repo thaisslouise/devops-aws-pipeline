@@ -1,0 +1,42 @@
+﻿name: CI - Testes e Build Docker
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Executar testes Playwright
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Instalar navegador Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Executar testes automatizados
+        run: npm test
+
+  build:
+    name: Construir imagem Docker
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Construir imagem Docker
+        run: docker build -t devops-aws-pipeline:${{ github.sha }} .
