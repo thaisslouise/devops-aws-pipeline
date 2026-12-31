@@ -30,7 +30,7 @@ jobs:
         run: npm test
 
   build:
-    name: Construir imagem Docker
+    name: Construir e testar imagem Docker Lambda
     runs-on: ubuntu-latest
     needs: test
 
@@ -40,3 +40,47 @@ jobs:
 
       - name: Construir imagem Docker
         run: docker build -t devops-aws-pipeline:${{ github.sha }} .
+
+      - name: Iniciar container Lambda
+        run: |
+          docker run -d \
+            --name devops-aws-pipeline-test \
+            -p 9000:8080 \
+            devops-aws-pipeline:${{ github.sha }}
+
+      - name: Testar rota health dentro do Lambda
+        run: |
+          EVENT='{
+            "resource": "/{proxy+}",
+            "path": "/health",
+            "httpMethod": "GET",
+            "headers": {"Host": "localhost"},
+            "requestContext": {
+              "resourcePath": "/{proxy+}",
+              "httpMethod": "GET",
+              "path": "/health",
+              "stage": "test"
+            },
+            "body": null,
+            "isBase64Encoded": false
+          }'
+
+          RESPONSE=$(curl --fail-with-body --silent --show-error \
+            --retry 10 \
+            --retry-connrefused \
+            --retry-delay 2 \
+            --retry-max-time 30 \
+            -X POST \
+            http://localhost:9000/2015-03-31/functions/function/invocations \
+            -H "Content-Type: application/json" \
+            -d "$EVENT")
+
+          echo "Resposta do Lambda:"
+          echo "$RESPONSE"
+
+          echo "$RESPONSE" | jq -e \
+            '.statusCode == 200 and (.body | fromjson | .status == "ok")'
+
+      - name: Remover container de teste
+        if: always()
+        run: docker rm -f devops-aws-pipeline-test || true
